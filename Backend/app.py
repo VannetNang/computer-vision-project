@@ -13,7 +13,7 @@ import io
 app = FastAPI(
     title="Mango Detection API",
     description="API for detecting ripe and unripe mangoes using YOLO",
-    version="1.0.0"
+    version="1.0.0",
 )
 
 # Allow CORS (for React frontend)
@@ -23,6 +23,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Ripe-Count", "X-Unripe-Count", "Content-Disposition"],
 )
 
 # Load best model
@@ -34,13 +35,14 @@ model = YOLO(MODEL_PATH)
 # Class names from data.yaml
 CLASS_NAMES = ["ripe mango", "unripe mango"]
 
+
 @app.post("/detect/video")
 async def detect_video(file: UploadFile = File(...)):
-    if not file.filename.endswith(('.mp4', '.avi', '.mov')):
+    if not file.filename.endswith((".mp4", ".avi", ".mov")):
         raise HTTPException(status_code=400, detail="Invalid video format")
 
     # Save uploaded video temporarily
-    with tempfile.NamedTemporaryFile(delete=False, suffix='.mp4') as tmp:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as tmp:
         content = await file.read()
         tmp.write(content)
         tmp_path = tmp.name
@@ -58,13 +60,13 @@ async def detect_video(file: UploadFile = File(...)):
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     # Define output with X264 codec for better browser support
-    output_path = tempfile.mktemp(suffix='.mp4')
-    
+    output_path = tempfile.mktemp(suffix=".mp4")
+
     # Try X264 first, fall back to mp4v
-    codecs_to_try = ['X264', 'x264', 'H264', 'h264', 'mp4v', 'MP4V']
+    codecs_to_try = ["X264", "x264", "H264", "h264", "mp4v", "MP4V"]
     out = None
     working_codec = None
-    
+
     for codec in codecs_to_try:
         try:
             fourcc = cv2.VideoWriter_fourcc(*codec)
@@ -75,15 +77,20 @@ async def detect_video(file: UploadFile = File(...)):
             out.release()
         except:
             continue
-    
+
     if out is None or not out.isOpened():
         cap.release()
         os.unlink(tmp_path)
-        raise HTTPException(status_code=500, detail="Could not create output video writer with any codec")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create output video writer with any codec",
+        )
 
     try:
         frame_count = 0
-        
+        ripe_count = 0
+        unripe_count = 0
+
         while True:
             ret, frame = cap.read()
             if not ret:
@@ -97,6 +104,13 @@ async def detect_video(file: UploadFile = File(...)):
 
             out.write(annotated_frame)
             frame_count += 1
+            # Accumulate counts from detections in this frame
+            for box in results[0].boxes:
+                cls = int(box.cls[0])
+                if cls == 0:
+                    ripe_count += 1
+                elif cls == 1:
+                    unripe_count += 1
     finally:
         cap.release()
         out.release()
@@ -107,8 +121,10 @@ async def detect_video(file: UploadFile = File(...)):
         if os.path.exists(output_path):
             os.unlink(output_path)
         raise HTTPException(status_code=500, detail="Failed to create output video")
-    
-    print(f"Video created successfully: {frame_count} frames processed, codec: {working_codec}, size: {os.path.getsize(output_path)} bytes")
+
+    print(
+        f"Video created successfully: {frame_count} frames processed, codec: {working_codec}, size: {os.path.getsize(output_path)} bytes"
+    )
 
     media_type = "video/mp4"
 
@@ -123,18 +139,20 @@ async def detect_video(file: UploadFile = File(...)):
                 os.unlink(output_path)
 
     return StreamingResponse(
-        iterfile(), 
+        iterfile(),
         media_type=media_type,
         headers={
             "Content-Disposition": f"inline; filename=detected_video.mp4",
-            "Accept-Ranges": "bytes"
-        }
+            "X-Ripe-Count": str(ripe_count),
+            "X-Unripe-Count": str(unripe_count),
+            "Accept-Ranges": "bytes",
+        },
     )
 
 
 @app.post("/detect/image")
 async def detect_image(file: UploadFile = File(...)):
-    if not file.filename.lower().endswith(('.jpg', '.jpeg', '.png')):
+    if not file.filename.lower().endswith((".jpg", ".jpeg", ".png")):
         raise HTTPException(status_code=400, detail="Invalid image format")
 
     contents = await file.read()
@@ -145,9 +163,26 @@ async def detect_image(file: UploadFile = File(...)):
     results = model(img, conf=0.15, iou=0.4, imgsz=640)
     annotated_img = results[0].plot()
 
+    # Count detections in the image
+    ripe_count = 0
+    unripe_count = 0
+    for box in results[0].boxes:
+        cls = int(box.cls[0])
+        if cls == 0:
+            ripe_count += 1
+        elif cls == 1:
+            unripe_count += 1
+
     # Convert back to JPEG
-    _, buffer = cv2.imencode('.jpg', annotated_img)
-    return StreamingResponse(io.BytesIO(buffer), media_type="image/jpeg")
+    _, buffer = cv2.imencode(".jpg", annotated_img)
+    return StreamingResponse(
+        io.BytesIO(buffer),
+        media_type="image/jpeg",
+        headers={
+            "X-Ripe-Count": str(ripe_count),
+            "X-Unripe-Count": str(unripe_count),
+        },
+    )
 
 
 @app.post("/detect/webcam-frame")
@@ -167,11 +202,7 @@ async def detect_webcam_frame(file: UploadFile = File(...)):
         xyxy = box.xyxy[0].tolist()
         class_name = CLASS_NAMES[cls]
 
-        detections.append({
-            "class": class_name,
-            "confidence": conf,
-            "bbox": xyxy
-        })
+        detections.append({"class": class_name, "confidence": conf, "bbox": xyxy})
 
     return JSONResponse({"detections": detections})
 
@@ -186,14 +217,15 @@ def read_root():
             "docs": "/docs",
             "image_detection": "/detect/image",
             "video_detection": "/detect/video",
-            "webcam_detection": "/detect/webcam-frame"
-        }
+            "webcam_detection": "/detect/webcam-frame",
+        },
     }
 
 
 @app.get("/health")
 def health():
     return {"status": "OK", "model_loaded": MODEL_PATH}
+
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)

@@ -248,8 +248,12 @@
 }
 
 @keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 768px) {
@@ -274,4 +278,18 @@
     width: 100%;
     justify-content: center;
   }
+}
+
+.mango-counts {
+  margin-top: 15px;
+  margin-bottom: 15px;
+  padding: 12px;
+  background: #f9f9f9;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 1.1rem;
+  border: 1px solid #ddd;
+}
+.mango-counts p {
+  margin: 5px 0;
 }

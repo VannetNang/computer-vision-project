@@ -1,97 +1,117 @@
-import { useState, useRef } from 'react'
-import './App.css'
+import { useState, useRef } from "react";
+import "./App.css";
 
-const API_URL = 'http://localhost:8000'
+const API_URL = "http://localhost:8000";
 
-type FileType = 'image' | 'video' | null
+type FileType = "image" | "video" | null;
 
 function App() {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [fileType, setFileType] = useState<FileType>(null)
-  const [previewUrl, setPreviewUrl] = useState<string>('')
-  const [resultUrl, setResultUrl] = useState<string>('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string>('')
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileType, setFileType] = useState<FileType>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [resultUrl, setResultUrl] = useState<string>("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string>("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [ripeCount, setRipeCount] = useState<number | null>(null);
+  const [unripeCount, setUnripeCount] = useState<number | null>(null);
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
+    const file = event.target.files?.[0];
+    if (!file) return;
 
     // Reset states
-    setError('')
-    setResultUrl('')
-    
+    setError("");
+    setResultUrl("");
+
     // Determine file type
-    const type = file.type.startsWith('image/') ? 'image' : 
-                 file.type.startsWith('video/') ? 'video' : null
+    const type = file.type.startsWith("image/")
+      ? "image"
+      : file.type.startsWith("video/")
+      ? "video"
+      : null;
 
     if (!type) {
-      setError('Please select a valid image or video file')
-      return
+      setError("Please select a valid image or video file");
+      return;
     }
 
-    setSelectedFile(file)
-    setFileType(type)
-    
+    setSelectedFile(file);
+    setFileType(type);
+
     // Create preview URL
-    const url = URL.createObjectURL(file)
-    setPreviewUrl(url)
-  }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+  };
 
   const handleDetect = async () => {
-    if (!selectedFile || !fileType) return
+    if (!selectedFile || !fileType) return;
 
-    setIsLoading(true)
-    setError('')
-    setResultUrl('')
+    setIsLoading(true);
+    setError("");
+    setResultUrl("");
+    setRipeCount(null);
+    setUnripeCount(null);
 
     try {
-      const formData = new FormData()
-      formData.append('file', selectedFile)
+      const formData = new FormData();
+      formData.append("file", selectedFile);
 
-      const endpoint = fileType === 'image' ? '/detect/image' : '/detect/video'
+      const endpoint = fileType === "image" ? "/detect/image" : "/detect/video";
+
       const response = await fetch(`${API_URL}${endpoint}`, {
-        method: 'POST',
+        method: "POST",
         body: formData,
-      })
+      });
 
       if (!response.ok) {
-        throw new Error(`Detection failed: ${response.statusText}`)
+        throw new Error(`Detection failed: ${response.statusText}`);
       }
 
+      // Read counts from response headers
+      const ripe = response.headers.get("X-Ripe-Count");
+      const unripe = response.headers.get("X-Unripe-Count");
+
+      setRipeCount(ripe ? parseInt(ripe) : null);
+      setUnripeCount(unripe ? parseInt(unripe) : null);
+
       // Create blob URL for the result
-      const blob = await response.blob()
-      const url = URL.createObjectURL(blob)
-      setResultUrl(url)
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      setResultUrl(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred during detection')
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An error occurred during detection"
+      );
     } finally {
-      setIsLoading(false)
+      console.log(ripeCount, unripeCount);
+      setIsLoading(false);
     }
-  }
+  };
 
   const handleReset = () => {
-    setSelectedFile(null)
-    setFileType(null)
-    setPreviewUrl('')
-    setResultUrl('')
-    setError('')
+    setSelectedFile(null);
+    setFileType(null);
+    setPreviewUrl("");
+    setResultUrl("");
+    setError("");
     if (fileInputRef.current) {
-      fileInputRef.current.value = ''
+      fileInputRef.current.value = "";
     }
-  }
+  };
 
   const handleDownload = () => {
-    if (!resultUrl) return
-    
-    const a = document.createElement('a')
-    a.href = resultUrl
-    a.download = `detected_${selectedFile?.name || 'result'}`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-  }
+    if (!resultUrl) return;
+
+    const a = document.createElement("a");
+    a.href = resultUrl;
+    a.download = `detected_${selectedFile?.name || "result"}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
 
   return (
     <div className="app">
@@ -114,7 +134,7 @@ function App() {
             <span className="upload-icon">📁</span>
             <span>Choose Image or Video</span>
           </label>
-          
+
           {selectedFile && (
             <div className="file-info">
               <span className="file-name">{selectedFile.name}</span>
@@ -123,29 +143,25 @@ function App() {
           )}
         </div>
 
-        {error && (
-          <div className="error-message">
-            ⚠️ {error}
-          </div>
-        )}
+        {error && <div className="error-message">⚠️ {error}</div>}
 
         {previewUrl && !resultUrl && (
           <div className="preview-section">
             <h3>Preview</h3>
             <div className="media-container">
-              {fileType === 'image' ? (
+              {fileType === "image" ? (
                 <img src={previewUrl} alt="Preview" className="preview-media" />
               ) : (
                 <video src={previewUrl} controls className="preview-media" />
               )}
             </div>
             <div className="button-group">
-              <button 
-                onClick={handleDetect} 
+              <button
+                onClick={handleDetect}
                 disabled={isLoading}
                 className="btn btn-primary"
               >
-                {isLoading ? 'Processing...' : '🔍 Detect Mangoes'}
+                {isLoading ? "Processing..." : "🔍 Detect Mangoes"}
               </button>
               <button onClick={handleReset} className="btn btn-secondary">
                 🔄 Reset
@@ -164,13 +180,30 @@ function App() {
         {resultUrl && (
           <div className="result-section">
             <h3>Detection Result</h3>
+
             <div className="media-container">
-              {fileType === 'image' ? (
-                <img src={resultUrl} alt="Detection Result" className="result-media" />
+              {fileType === "image" ? (
+                <img
+                  src={resultUrl}
+                  alt="Detection Result"
+                  className="result-media"
+                />
               ) : (
                 <video src={resultUrl} controls className="result-media" />
               )}
             </div>
+
+            {(ripeCount !== null || unripeCount !== null) && (
+              <div className="mango-counts">
+                <p>
+                  🍋 <strong>Unripe Mangoes:</strong> {unripeCount ?? "-"}
+                </p>
+                <p>
+                  🥭 <strong>Ripe Mangoes:</strong> {ripeCount ?? "-"}
+                </p>
+              </div>
+            )}
+
             <div className="button-group">
               <button onClick={handleDownload} className="btn btn-success">
                 💾 Download Result
@@ -189,14 +222,16 @@ function App() {
               <li>Click "Choose Image or Video" to select a file</li>
               <li>Preview your selection</li>
               <li>Click "Detect Mangoes" to run the detection</li>
-              <li>View the results with bounding boxes around detected mangoes</li>
+              <li>
+                View the results with bounding boxes around detected mangoes
+              </li>
               <li>Download or process another file</li>
             </ol>
           </div>
         )}
       </div>
     </div>
-  )
+  );
 }
 
-export default App
+export default App;
